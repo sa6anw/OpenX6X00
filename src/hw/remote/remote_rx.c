@@ -18,6 +18,7 @@
 #include "remote.h"
 #include "remote_tx.h"
 #include "../../audio.h"
+#include "../../dsp.h"
 
 #include <complex.h>
 #include <liquid/liquid.h>
@@ -174,6 +175,7 @@ static float agc(float x) {
 }
 
 static int16_t   out[AUDIO_CHUNK];
+static int16_t   dec[AUDIO_CHUNK];     /* the same audio before the volume: for the decoders */
 static size_t    out_n;
 static bool      audio_open;
 
@@ -185,12 +187,18 @@ static void audio_put(float v, float vol) {
 
     resamp_rrrf_execute(d.rs, v, y, &nw);
     for (unsigned i = 0; i < nw; i++) {
-        float s = y[i] * vol * 32767.0f;
+        float s = y[i] * vol * 32767.0f, u = y[i] * 32767.0f;
+        dec[out_n] = (int16_t)(u > 32767.0f ? 32767 : u < -32767.0f ? -32767 : u);
         out[out_n++] = (int16_t)(s > 32767.0f ? 32767 : s < -32767.0f ? -32767 : s);
         if (out_n == AUDIO_CHUNK) {
+            bool keyed = remote_tx_keyed();
+            /* The decoders (FT8 and the other apps) take it here, at full scale: the capture they read on the
+             * radio comes after the base's volume, and with the volume down FT8 decoded nothing. Keyed: the
+             * HL2's receiver hears its own transmitter, silence instead, so their timing goes on */
+            if (keyed) memset(dec, 0, sizeof dec);
+            dsp_put_audio_samples(out_n, dec);
             if (!audio_open) audio_open = audio_listen_open(AUDIO_USER_SDR) >= 0;
-            /* Keyed: the HL2's receiver hears its own transmitter, not for the speaker */
-            if (audio_open && !remote_tx_keyed()) audio_listen_play(AUDIO_USER_SDR, out, out_n, go_on, 500);
+            if (audio_open && !keyed) audio_listen_play(AUDIO_USER_SDR, out, out_n, go_on, 500);
             out_n = 0;
         }
     }

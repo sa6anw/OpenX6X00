@@ -133,6 +133,12 @@ static void read_callback(pa_stream *s, size_t nbytes, void *udata) {
     }
     if (nbytes == 0)
         return;
+#ifdef HW_REMOTE
+    /* The remote head: the decoders take the server's audio from remote_rx.c, before the volume. What is
+     * captured here is that audio again, after the base's volume (voice_rec) */
+    pa_stream_drop(s);
+    return;
+#endif
     if (buf) {
         dsp_put_audio_samples(nbytes / 2, (int16_t *) buf);
     } else {

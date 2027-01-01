@@ -26,6 +26,7 @@ int audio_listen_play(audio_user_t u, const int16_t *buf, size_t samples, bool (
 static remote_tune_t tune = { .vfo_hz = 7099000, .mode = RP_MODE_USB, .lo = 100, .hi = 2900 };
 remote_tune_t remote_tune_now(void) { return tune; }
 bool remote_tx_keyed(void) { return false; }     /* receive only here */
+void dsp_put_audio_samples(size_t n, int16_t *s) { (void)n; (void)s; }   /* the decoders: not here */
 
 /* ---- A window as the server makes it: the carrier mixed down by the section 7 phase ----- */
 
