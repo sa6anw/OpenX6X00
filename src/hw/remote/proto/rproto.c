@@ -80,6 +80,13 @@ int rp_parse(const uint8_t *buf, size_t len, rp_hdr_t *h, const uint8_t **body, 
             if (n != (size_t)RP_PSD_HDR_LEN + cnt) return -1;
             break;
         }
+        case RP_TXAUDIO: {
+            if (n < RP_TXAUDIO_HDR_LEN) return -1;
+            uint16_t cnt = (uint16_t)(b[6] | b[7] << 8);
+            if (b[4] != RP_TXA_PCM12K || cnt == 0 || cnt > RP_TXA_SAMPLES ||
+                n != (size_t)RP_TXAUDIO_HDR_LEN + 2u * cnt) return -1;
+            break;
+        }
         default:
             return -1;
     }
@@ -291,4 +298,33 @@ void rp_iq_sample(const rp_iq_t *m, unsigned i, float *re, float *im) {
         *re = (float)(int8_t)s[0] * scale;
         *im = (float)(int8_t)s[1] * scale;
     }
+}
+
+size_t rp_enc_txaudio(uint8_t *buf, const rp_hdr_t *h, const rp_txaudio_t *m, const int16_t *pcm) {
+    if (m->codec != RP_TXA_PCM12K || m->n == 0 || m->n > RP_TXA_SAMPLES) return 0;
+    uint8_t *p = put_hdr(buf, h, RP_TXAUDIO);
+    p32(&p, m->ptt_id);
+    p8(&p, m->codec);
+    p8(&p, m->flags);
+    p16(&p, m->n);
+    for (unsigned i = 0; i < m->n; i++) p16(&p, (uint16_t)pcm[i]);
+    return (size_t)(p - buf);
+}
+
+int rp_dec_txaudio(const uint8_t *b, size_t len, rp_txaudio_t *m) {
+    if (len < RP_TXAUDIO_HDR_LEN) return -1;
+    const uint8_t *p = b;
+    m->ptt_id = g32(&p);
+    m->codec  = g8(&p);
+    m->flags  = g8(&p);
+    m->n      = g16(&p);
+    if (m->codec != RP_TXA_PCM12K || m->n == 0 || m->n > RP_TXA_SAMPLES ||
+        len != (size_t)RP_TXAUDIO_HDR_LEN + 2u * m->n) return -1;
+    m->data = p;
+    return 0;
+}
+
+float rp_txaudio_sample(const rp_txaudio_t *m, unsigned i) {
+    const uint8_t *d = m->data + 2u * i;
+    return (float)(int16_t)(uint16_t)(d[0] | d[1] << 8) / 32768.0f;
 }

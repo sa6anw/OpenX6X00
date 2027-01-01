@@ -1,8 +1,13 @@
 # HW_BACKEND=remote: the X6200 as a head for a Hermes-Lite 2
 
-The GUI drives a Hermes-Lite 2 at home through a server over UDP (`PROTOCOL.md` v0.1, port 50100,
-meant to run inside WireGuard). **Receive only.** Nothing here can ask the server to transmit
-(`ptt_id` is always 0), and the GUI's TX keys (PTT, modem, tune, SWR scan) never reach the local radio.
+The GUI drives a Hermes-Lite 2 at home through a server over UDP (`PROTOCOL.md` v0.2, port 50100,
+meant to run inside WireGuard). **Transmit only through the server, only the digital apps.** The modem
+key (`HW_MODEM`, which `tx_player.c` uses for FT8 and the other apps) becomes a `ptt_id` in STATE, and
+`audio_play()` while it is keyed goes to the server as TXAUDIO (12 kHz PCM, `remote_tx.c`), paced to
+real time as a sound card would. The server decides whether to key the HL2; the GUI shows TX only once
+STATUS confirms this `ptt_id`, with the HL2's power and SWR. A session lost while keyed never
+transmits again until the next press. PTT, tune and SWR scan stay refused, and no TX key ever reaches
+the local radio, whose base stays in `voice_rec`.
 
 ## Parts
 
@@ -53,5 +58,6 @@ The server's address comes from `REMOTE_SERVER=host[:port]`, or from a line `ser
 - `voice_rec` on the X6200: `hw_start()` sets `HW_RECORD`, but the speaker path in `play_mode_apply()`
   has not been checked on the radio.
 - WDSP, NR and the GUI's own AGC settings. The AGC here is a plain peak AGC.
-- Volume: `HW_RXVOL` is applied as a software gain in an assumed 0..55 range. Check on the radio.
-- TX, deliberately. See PROTOCOL.md sections 10 and 11.
+- The hand mic and the PTT button (Opus, PROTOCOL.md section 10).
+- TX on the air: built, not yet tried. The server keeps it off until PROTOCOL.md section 11 has passed
+  with a dummy load.

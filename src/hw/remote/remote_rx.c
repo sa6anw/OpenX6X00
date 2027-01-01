@@ -16,6 +16,7 @@
  */
 #define _GNU_SOURCE
 #include "remote.h"
+#include "remote_tx.h"
 #include "../../audio.h"
 
 #include <complex.h>
@@ -188,7 +189,8 @@ static void audio_put(float v, float vol) {
         out[out_n++] = (int16_t)(s > 32767.0f ? 32767 : s < -32767.0f ? -32767 : s);
         if (out_n == AUDIO_CHUNK) {
             if (!audio_open) audio_open = audio_listen_open(AUDIO_USER_SDR) >= 0;
-            if (audio_open) audio_listen_play(AUDIO_USER_SDR, out, out_n, go_on, 500);
+            /* Keyed: the HL2's receiver hears its own transmitter, not for the speaker */
+            if (audio_open && !remote_tx_keyed()) audio_listen_play(AUDIO_USER_SDR, out, out_n, go_on, 500);
             out_n = 0;
         }
     }

@@ -137,6 +137,31 @@ static void test_psd(void) {
     CHECK(d.centre_hz == 7100000 && d.span_hz == 384000 && d.ref_dbm == -128 && d.data[100] == 100);
 }
 
+static void test_txaudio(void) {
+    uint8_t  b[RP_MAX_DGRAM];
+    rp_hdr_t h = hdr(0xABCD, 9), hh;
+    int16_t  pcm[RP_TXA_SAMPLES];
+    for (int i = 0; i < RP_TXA_SAMPLES; i++) pcm[i] = (int16_t)(i * 137 - 16000);
+    pcm[0] = -32768; pcm[1] = 32767;
+    rp_txaudio_t m = { .ptt_id = 77, .codec = RP_TXA_PCM12K, .n = RP_TXA_SAMPLES }, d;
+    size_t len = rp_enc_txaudio(b, &h, &m, pcm);
+    CHECK(len == RP_HDR_LEN + RP_TXAUDIO_HDR_LEN + 2 * RP_TXA_SAMPLES);
+    CHECK(len <= RP_MAX_DGRAM);
+    const uint8_t *body; size_t bl;
+    CHECK(rp_parse(b, len, &hh, &body, &bl) == 0 && hh.type == RP_TXAUDIO);
+    CHECK(rp_dec_txaudio(body, bl, &d) == 0);
+    CHECK(d.ptt_id == 77 && d.n == RP_TXA_SAMPLES);
+    CHECK(rp_txaudio_sample(&d, 0) == -1.0f);
+    CHECK(rp_txaudio_sample(&d, 5) == (float)pcm[5] / 32768.0f);
+    CHECK(rp_parse(b, len - 2, &hh, &body, &bl) != 0);          /* short */
+    b[RP_HDR_LEN + 4] = 0;                                       /* unknown codec */
+    CHECK(rp_parse(b, len, &hh, &body, &bl) != 0);
+    m.n = RP_TXA_SAMPLES + 1;
+    CHECK(rp_enc_txaudio(b, &h, &m, pcm) == 0);
+    m.n = 0;
+    CHECK(rp_enc_txaudio(b, &h, &m, pcm) == 0);
+}
+
 static void test_seq(void) {
     CHECK(rp_seq_newer(1, 0));
     CHECK(!rp_seq_newer(0, 1));
@@ -152,6 +177,7 @@ int main(void) {
     test_state_status_roundtrip();
     test_iq();
     test_psd();
+    test_txaudio();
     test_seq();
     if (fails) {
         fprintf(stderr, "%d failed\n", fails);

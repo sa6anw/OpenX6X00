@@ -32,6 +32,9 @@
 #include "radio.h"
 #include "util.h"
 #include "voice_eq.h"
+#ifdef HW_REMOTE
+#include "hw/remote/remote_tx.h"    /* the remote head's TX audio */
+#endif
 
 #define AUDIO_RATE_MS   100
 #define PA_CONNECT_TRIES 20     /* a second apart: PulseAudio still coming up, or x6100_daemon restarting it */
@@ -232,6 +235,10 @@ static pa_stream *cur_stm(void) {
 }
 
 int audio_play(int16_t *samples_buf, size_t samples) {
+#ifdef HW_REMOTE
+    /* The remote head keyed: the apps' audio goes to the server, paced as this stream would be */
+    if (remote_tx_audio(samples_buf, samples)) return 0;
+#endif
     pa_stream *stm = cur_stm();
 
     while (true) {
@@ -274,6 +281,10 @@ void audio_play_flush() {
 void audio_play_wait() {
     pa_operation *op;
     int r;
+
+#ifdef HW_REMOTE
+    if (remote_tx_wait()) return;
+#endif
 
     pa_threaded_mainloop_lock(mloop);
     op = pa_stream_drain(cur_stm(), NULL, NULL);

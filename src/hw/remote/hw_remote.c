@@ -7,6 +7,7 @@
  */
 #include "local.h"
 #include "remote.h"
+#include "remote_tx.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -92,14 +93,22 @@ uint32_t hw_caps(void) {
     return (local_hw_caps() | HW_CAP_PSD | HW_CAP_ZOOM) & ~(uint32_t)HW_CAP_IF_SHIFT;
 }
 
-/* The GUI's ways to key a transmitter. None reaches the local radio, none goes to the server */
+/* The GUI's ways to key a transmitter. None reaches the local radio. The modem key (the digital apps, through
+ * tx_player.c) goes to the server as a ptt_id (remote_tx.c); the others do not transmit yet */
 static bool is_tx_key(hw_param_t p) {
     return p == HW_PTT || p == HW_MODEM || p == HW_ATU_TUNE || p == HW_SWRSCAN;
 }
 
 bool hw_set_i(hw_param_t p, int32_t v) {
+    if (p == HW_MODEM) {
+        remote_tx_key(v != 0);
+        remote_lock();
+        changed();          /* STATE at once */
+        remote_unlock();
+        return true;
+    }
     if (is_tx_key(p)) {
-        if (v) fprintf(stderr, "hw_remote: TX refused (receive only)\n");
+        if (v) fprintf(stderr, "hw_remote: TX refused (only the digital apps transmit, through the server)\n");
         return false;
     }
     if (p == HW_RECORD && !v) {
@@ -203,9 +212,11 @@ bool hw_flow_read(hw_pack_t *p) {
     power_down    = false;
     p->samples    = NULL;
     p->n_samples  = 0;
-    p->tx         = false;
+    /* TX as the server confirms it (STATUS active_ptt_id and its TX flag), with its readback */
+    p->tx         = remote_tx_on_air();
     p->tx_power   = 0;
     p->vswr       = 0;
+    if (p->tx) remote_tx_meters(&p->tx_power, &p->vswr);
     p->alc_level  = 0;
     p->lo_freq    = 0;
     p->fft_dec    = 0;

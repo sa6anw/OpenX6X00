@@ -6,7 +6,7 @@
 #   host/remote.sh build        build the GUI and remote-fake-server
 #   host/remote.sh fake         run the pretend server on 127.0.0.1:50100
 #   host/remote.sh run [server] run the GUI against a server (default 127.0.0.1)
-#   host/remote.sh test         the protocol library's and the demodulator's tests
+#   host/remote.sh test         the protocol library's, the demodulator's and the TX side's tests
 set -e
 cd "$(dirname "$0")/.."
 TOP=$PWD
@@ -34,6 +34,10 @@ case "${1:-build}" in
            src/hw/remote/tools/test_rx.c src/hw/remote/proto/rproto.c \
            -L"$DEPS/lib" -Wl,-rpath,"$DEPS/lib" -lliquid -lm -lpthread
         "$B/test_rx"
+        cc -O2 -std=gnu11 -Wall -Wextra -Isrc/hw/remote -I"$DEPS/include" -o "$B/test_tx" \
+           src/hw/remote/tools/test_tx.c src/hw/remote/remote_tx.c \
+           -L"$DEPS/lib" -Wl,-rpath,"$DEPS/lib" -lliquid -lm -lpthread
+        "$B/test_tx"
         ;;
     *)
         echo "usage: host/remote.sh build|fake|run [server]|test"; exit 1

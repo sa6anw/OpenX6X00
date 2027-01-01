@@ -5,7 +5,7 @@
  *  encode and decode only, no sockets, no OpenX6X00 headers, so the server can take this file
  *  pair as it is. Little-endian on the wire, written byte by byte (no packed structs).
  *
- *  TXAUDIO is not here on purpose: the head does not transmit yet (PROTOCOL.md section 10/11).
+ *  TXAUDIO carries codec 1 only (raw PCM, section 10): Opus waits for the hand mic.
  */
 #ifndef RPROTO_H
 #define RPROTO_H
@@ -28,6 +28,7 @@ enum {
     RP_BYE     = 0x05,
     RP_IQ      = 0x10,
     RP_PSD     = 0x11,
+    RP_TXAUDIO = 0x20,
 };
 
 #define RP_HELLO_MIN_LEN 3
@@ -39,6 +40,10 @@ enum {
 #define RP_PSD_HDR_LEN   12
 #define RP_PSD_BINS      512
 #define RP_TICK_HZ       384000u
+#define RP_TXAUDIO_HDR_LEN 8
+#define RP_TXA_PCM12K      1        /* codec: s16le mono, 12000 Hz */
+#define RP_TXA_RATE        12000u
+#define RP_TXA_SAMPLES     240      /* 20 ms per packet */
 
 typedef struct {
     uint8_t  version;
@@ -66,7 +71,7 @@ enum { RP_MODE_LSB, RP_MODE_USB, RP_MODE_CWL, RP_MODE_CWU, RP_MODE_AM, RP_MODE_S
 typedef struct {
     uint32_t state_seq;
     uint32_t vfo_hz;
-    uint32_t ptt_id;        /* the head always sends 0 for now */
+    uint32_t ptt_id;        /* 0 RX, else a new number for each keying */
     uint32_t tx_last_seq;
     int32_t  tune_rate;
     uint32_t server_ms_echo;
@@ -121,6 +126,14 @@ typedef struct {
     const uint8_t *data;    /* n bytes: 0 none, else dBm = value + ref_dbm */
 } rp_psd_t;
 
+typedef struct {
+    uint32_t ptt_id;
+    uint8_t  codec;         /* RP_TXA_PCM12K */
+    uint8_t  flags;         /* 0 */
+    uint16_t n;             /* samples */
+    const uint8_t *data;    /* decode: n * 2 bytes, s16le, points into the datagram */
+} rp_txaudio_t;
+
 /* Profiles (section 6): sample rate and format */
 typedef struct { uint32_t rate; uint8_t format; uint16_t per_pkt; } rp_profile_t;
 bool rp_profile(uint8_t profile, rp_profile_t *out);
@@ -138,6 +151,8 @@ size_t rp_enc_bye(uint8_t *buf, const rp_hdr_t *h);
 /* data: n * 2 * (format ? 2 : 1) bytes, I then Q per sample, signed */
 size_t rp_enc_iq(uint8_t *buf, const rp_hdr_t *h, const rp_iq_t *m, const void *data);
 size_t rp_enc_psd(uint8_t *buf, const rp_hdr_t *h, const rp_psd_t *m, const uint8_t *data);
+/* pcm: m->n samples, n at most RP_TXA_SAMPLES */
+size_t rp_enc_txaudio(uint8_t *buf, const rp_hdr_t *h, const rp_txaudio_t *m, const int16_t *pcm);
 
 int rp_dec_hello(const uint8_t *b, size_t len, rp_hello_t *m);
 int rp_dec_welcome(const uint8_t *b, size_t len, rp_welcome_t *m);
@@ -145,6 +160,9 @@ int rp_dec_state(const uint8_t *b, size_t len, rp_state_t *m);
 int rp_dec_status(const uint8_t *b, size_t len, rp_status_t *m);
 int rp_dec_iq(const uint8_t *b, size_t len, rp_iq_t *m);
 int rp_dec_psd(const uint8_t *b, size_t len, rp_psd_t *m);
+int rp_dec_txaudio(const uint8_t *b, size_t len, rp_txaudio_t *m);
+/* Sample i of a TXAUDIO packet, -1..1 */
+float rp_txaudio_sample(const rp_txaudio_t *m, unsigned i);
 
 /* Sample i of an IQ packet as floats, full scale per the packet's exp */
 void rp_iq_sample(const rp_iq_t *m, unsigned i, float *re, float *im);

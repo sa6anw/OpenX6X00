@@ -10,6 +10,7 @@
  */
 #define _GNU_SOURCE
 #include "remote.h"
+#include "remote_tx.h"
 
 #include <errno.h>
 #include <math.h>
@@ -125,6 +126,16 @@ static void send_hello(void) {
     send_dgram(b, rp_enc_hello(b, &h, &m));
 }
 
+void remote_net_send_txaudio(uint32_t ptt_id, uint32_t seq, const int16_t *pcm, unsigned n) {
+    uint8_t      b[RP_MAX_DGRAM];
+    uint32_t     sess = session;
+    rp_txaudio_t m = { .ptt_id = ptt_id, .codec = RP_TXA_PCM12K, .n = (uint16_t)n };
+
+    if (!sess || sock < 0) return;
+    rp_hdr_t h = { .session = sess, .seq = seq, .sender_ms = now_ms() };
+    send_dgram(b, rp_enc_txaudio(b, &h, &m, pcm));
+}
+
 static void send_bye(void) {
     uint8_t  b[RP_MAX_DGRAM];
     rp_hdr_t h = hdr();
@@ -154,15 +165,20 @@ static void send_state(void) {
     last_ms = now;
     last_vfo = t.vfo_hz;
 
+    uint32_t ptt, last_seq;
+    remote_tx_state(&ptt, &last_seq);
+
+    /* During a pass vfo_hz is the TX frequency: tx_player.c moves the VFO in use there (radio_set_tx_freq) */
     rp_state_t s = {
-        .vfo_hz = t.vfo_hz, .ptt_id = 0, .tx_last_seq = 0,       /* receive only: never a PTT */
+        .vfo_hz = t.vfo_hz, .ptt_id = ptt, .tx_last_seq = last_seq,
         .filter_lo = t.lo, .filter_hi = t.hi, .mode = t.mode,
         .iq_profile = IQ_PROFILE, .psd_dec = dec, .psd_fps = PSD_FPS,
-        .tx_power = 0, .lna_db = LNA_DB,
+        .tx_power = 100, .lna_db = LNA_DB,      /* the server's ceiling, its ALC sets the level */
     };
     if (s.vfo_hz != last.vfo_hz || s.filter_lo != last.filter_lo || s.filter_hi != last.filter_hi ||
         s.mode != last.mode || s.iq_profile != last.iq_profile || s.psd_dec != last.psd_dec ||
-        s.psd_fps != last.psd_fps || s.lna_db != last.lna_db || !state_seq) {
+        s.psd_fps != last.psd_fps || s.lna_db != last.lna_db || s.ptt_id != last.ptt_id ||
+        s.tx_last_seq != last.tx_last_seq || s.tx_power != last.tx_power || !state_seq) {
         state_seq++;
     }
     last = s;
@@ -179,6 +195,7 @@ static void lost(const char *why) {
     atomic_store(&connected, false);
     session = 0;
     remote_rx_reset();
+    remote_tx_session_lost();
 }
 
 static void handle(const uint8_t *buf, size_t len, uint32_t *last_rx_ms) {
@@ -193,8 +210,8 @@ static void handle(const uint8_t *buf, size_t len, uint32_t *last_rx_ms) {
         if (rp_dec_welcome(body, bl, &w) < 0 || h.session == 0) return;
         if (session != h.session) {
             session = h.session;
-            fprintf(stderr, "remote: session %08x, %s, %u-%u Hz%s\n", session, w.role ? "control" : "listen",
-                    w.min_hz, w.max_hz, w.tx_allowed ? " (server allows TX; this head does not)" : "");
+            fprintf(stderr, "remote: session %08x, %s, %u-%u Hz, TX %s\n", session, w.role ? "control" : "listen",
+                    w.min_hz, w.max_hz, w.tx_allowed ? "allowed" : "off on the server");
         }
         atomic_store(&connected, true);
         *last_rx_ms = now_ms();
@@ -210,6 +227,7 @@ static void handle(const uint8_t *buf, size_t len, uint32_t *last_rx_ms) {
             rp_status_t s;
             static uint32_t flags = ~0u;
             if (rp_dec_status(body, bl, &s) < 0) break;
+            remote_tx_status(s.active_ptt_id, s.flags, s.fwd_dw, s.swr_x10, s.deny);
             if (s.flags != flags) {
                 fprintf(stderr, "remote: HL2 %s, centre %u Hz, %.1f C%s\n", s.flags & RP_ST_HL2 ? "up" : "down",
                         s.hl2_centre_hz, s.temp_dc / 10.0, s.flags & RP_ST_ADC_OVL ? ", ADC overload" : "");

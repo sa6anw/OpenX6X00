@@ -8,9 +8,11 @@
  *               taken from the server's PSD rows. Never waits on the network: radio.c holds its lock.
  *  remote_net.c the UDP session with the server (PROTOCOL.md): HELLO, STATE, STATUS, IQ and PSD in.
  *  remote_rx.c  the IQ window demodulated here, to the speaker, and the S-meter from it.
+ *  remote_tx.c  the modem key as a ptt_id, the apps' audio as TXAUDIO (remote_tx.h).
  *
- *  RX only. Nothing here can ask the server to transmit (ptt_id is always 0), and hw_remote.c keeps
- *  the GUI's TX keys from the local radio.
+ *  Transmit only through the server (PROTOCOL.md section 10), and only the modem key (the digital apps):
+ *  the server decides, the GUI shows TX once STATUS confirms it. hw_remote.c keeps every TX key from the
+ *  local radio, whose base stays in voice_rec.
  */
 #pragma once
 
@@ -50,6 +52,8 @@ remote_tune_t remote_tune_now(void);
 /* remote_net.c */
 void remote_net_start(void);
 bool remote_net_connected(void);
+/* One TXAUDIO packet (any thread): n samples of 12 kHz PCM, seq TXAUDIO's own counter */
+void remote_net_send_txaudio(uint32_t ptt_id, uint32_t seq, const int16_t *pcm, unsigned n);
 
 /* The newest PSD row, once: dBm per bin, the lowest frequency first, centred on the dial when it is
  * taken (shifted by whole bins). False: none new since the last take */
