@@ -79,8 +79,9 @@ endif()
 # The radio behind src/hw/hw.h: the X6100 or the X6200 through its control library, or the
 # stub (a radio made of nothing, for the GUI on a desktop and as the template for a new radio's
 # backend). The host build above chose the stub already
-set(HW_BACKEND "x6100" CACHE STRING "The radio backend: x6100, x6200 or stub")
-if(HW_BACKEND STREQUAL "x6200")
+set(HW_BACKEND "x6100" CACHE STRING "The radio backend: x6100, x6200, stub or remote")
+# remote: the X6200 as a head for a Hermes-Lite 2 server (src/hw/remote/README.md); an X6200 underneath
+if(HW_BACKEND STREQUAL "x6200" OR HW_BACKEND STREQUAL "remote")
         add_compile_definitions(BOARD_X6200=1)
 endif()
 
@@ -136,7 +137,7 @@ endif()
         # the card image take the mode of the installed file, tools/update/mkbundle.py; both make it root's)
         # The X6200's base firmware updater (its fetcher, its list of releases, its daily check) in the X6200's image only
         set(ROOTFS_EXCLUDE)
-        if(NOT HW_BACKEND STREQUAL "x6200")
+        if(NOT HW_BACKEND STREQUAL "x6200" AND NOT HW_BACKEND STREQUAL "remote")
                 list(APPEND ROOTFS_EXCLUDE PATTERN "x6x00-base-fetch" EXCLUDE PATTERN "base_releases.txt" EXCLUDE
                      PATTERN "S99basecheck" EXCLUDE)
         endif()

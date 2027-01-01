@@ -109,7 +109,7 @@ target_compile_options(${PROJECT_NAME} PRIVATE -include ${CMAKE_CURRENT_SOURCE_D
 
 # The X6200's base firmware screen (tools/base_update), and the start's notice that opens it: built for the X6200 only,
 # never in another radio's GUI
-if(HW_BACKEND STREQUAL "x6200")
+if(HW_BACKEND STREQUAL "x6200" OR HW_BACKEND STREQUAL "remote")
     target_sources(${PROJECT_NAME} PRIVATE dialog_base_update.c base_notice.c)
 endif()
 
@@ -123,8 +123,10 @@ elseif(HW_BACKEND STREQUAL "x6200")
 elseif(HW_BACKEND STREQUAL "stub")
     target_sources(${PROJECT_NAME} PUBLIC hw/stub/hw_stub.c)
     set(HW_LIBS m)
+elseif(HW_BACKEND STREQUAL "remote")
+    include(hw/remote/remote.cmake)
 else()
-    message(FATAL_ERROR "HW_BACKEND must be x6100, x6200 or stub, not '${HW_BACKEND}'")
+    message(FATAL_ERROR "HW_BACKEND must be x6100, x6200, stub or remote, not '${HW_BACKEND}'")
 endif()
 
 # Subfolders: some add their sources to the GUI, others build a library

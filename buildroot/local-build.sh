@@ -118,8 +118,13 @@ sed -i "/_CONF_OPTS += -DHW_BACKEND=/d" $GUI_MK
 sed -i "/^${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude /.claude --exclude /build --exclude /build-host --exclude /build-docker\n\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude /.claude" $GUI_MK
-sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODEL\n\n&|" $GUI_MK
-grep -q "^${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODEL" $GUI_MK
+# GUI_BACKEND=remote builds the X6200 as a remote head for a Hermes-Lite 2 server (src/hw/remote)
+HW=${GUI_BACKEND:-$MODEL}
+case $HW in x6100|x6200|remote) ;; *) echo "GUI_BACKEND must be x6100, x6200 or remote, not '$HW'"; exit 1 ;; esac
+[ $HW != remote ] || [ $MODEL = x6200 ] || { echo "GUI_BACKEND=remote needs MODEL=x6200"; exit 1; }
+echo "   HW_BACKEND=$HW"
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$HW\n\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$HW" $GUI_MK
 
 echo "== Pat, the Winlink client (tools/pat/build.sh): one static ARMv7 binary for both radios"
 # tools/pat/build.sh applies the full patch series, including prediction power (0018) and slim

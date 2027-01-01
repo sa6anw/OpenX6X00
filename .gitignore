@@ -58,3 +58,5 @@ build-docker/
 
 # brainstorming mockups (local)
 .superpowers/
+/build-remote/
+src/hw/remote/proto/test_rproto
