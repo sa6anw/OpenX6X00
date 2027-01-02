@@ -12,7 +12,12 @@
  *
  *  Jitter: packets queue by first_tick; playing starts at PREBUFFER_MS, a gap is played as silence
  *  of its length, more than MAX_BUFFER_MS queued drops the oldest (the HL2's clock against the
- *  sound card's).
+ *  sound card's). The speaker's stream keeps 100 ms at most (audio_user_open), so what PREBUFFER_MS
+ *  filled stays the delay: a queue that runs dry between packets plays on, one dry for DRY_MS
+ *  (the network gone) fills PREBUFFER_MS again. What a burst after a stall left queued goes by
+ *  trim_queue: queued more than TRIM_ABOVE_MS all through TRIM_WINDOW_MS, the oldest go down to
+ *  about TRIM_TO_MS. Measured before (2027-01-02): 0.8 s from the antenna to the speaker, the
+ *  stream's 800 ms.
  */
 #define _GNU_SOURCE
 #include "remote.h"
@@ -25,14 +30,20 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #define QUEUE           64      /* packets: 1.28 s of profile 2 */
 #define MAX_N           512
 #define PREBUFFER_MS    80
 #define MAX_BUFFER_MS   400
 #define MAX_GAP_MS      500
+#define DRY_MS          200
+#define TRIM_WINDOW_MS  2000
+#define TRIM_ABOVE_MS   40
+#define TRIM_TO_MS      20
 #define TAPS            191
 #define AUDIO_CHUNK     1024
 
@@ -52,6 +63,8 @@ static atomic_bool     reset_req;
 static atomic_int      smeter = -140;
 
 int16_t remote_smeter_dbm(void) { return (int16_t)atomic_load(&smeter); }
+
+static uint32_t pkt_ms(const pkt_t *p) { return (uint32_t)((uint64_t)p->n * p->decim * 1000 / RP_TICK_HZ); }
 
 static uint32_t queued_ms(void) {
     uint32_t ms = 0;
@@ -101,6 +114,37 @@ void remote_rx_reset(void) {
     q_len = 0;
     pthread_cond_signal(&qcond);
     pthread_mutex_unlock(&qlock);
+}
+
+/* With qlock held, before a packet is taken: true when the oldest were dropped (see the top). The
+ * lowest the queue was over the window is what the network's jitter did not need */
+static uint32_t trim_low = UINT32_MAX;
+static uint64_t trim_from;
+
+static bool trim_queue(uint64_t now_ms) {
+    uint32_t q = queued_ms();
+    bool     cut = false;
+
+    if (q < trim_low) trim_low = q;
+    if (now_ms - trim_from < TRIM_WINDOW_MS) return false;
+    if (trim_low != UINT32_MAX && trim_low > TRIM_ABOVE_MS) {
+        uint32_t drop = trim_low - TRIM_TO_MS;
+        while (q_len > 1 && drop >= pkt_ms(&queue[q_head])) {
+            drop -= pkt_ms(&queue[q_head]);
+            q_head = (q_head + 1) % QUEUE;
+            q_len--;
+            cut = true;
+        }
+    }
+    trim_low = UINT32_MAX;
+    trim_from = now_ms;
+    return cut;
+}
+
+static uint64_t now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
 /* ---- The demodulator -------------------------------------------------------------------- */
@@ -251,7 +295,7 @@ static void silence(unsigned samples) {
 }
 
 static void *rx_thread(void *arg) {
-    uint64_t next_tick = 0;
+    uint64_t next_tick = 0, last_take = 0;
     bool     playing = false;
     pkt_t    p;
 
@@ -271,9 +315,14 @@ static void *rx_thread(void *arg) {
                 }
                 atomic_store(&smeter, -140);
             }
-            if (!playing && q_len && queued_ms() >= PREBUFFER_MS) playing = true;
+            uint64_t t = now_ms();
+            if (playing && t - last_take > DRY_MS) playing = false;    /* the network was gone: fill again */
+            if (!playing && q_len && queued_ms() >= PREBUFFER_MS) {
+                playing = true;
+                trim_low = UINT32_MAX;
+                trim_from = t;
+            }
             if (playing && q_len) break;
-            if (playing && !q_len) playing = false;     /* ran dry: fill again first */
             pthread_cond_wait(&qcond, &qlock);
         }
         while (queued_ms() > MAX_BUFFER_MS && q_len > 1) {     /* too far behind: catch up */
@@ -281,6 +330,8 @@ static void *rx_thread(void *arg) {
             q_len--;
             next_tick = 0;
         }
+        last_take = now_ms();
+        if (trim_queue(last_take)) next_tick = 0;
         p = queue[q_head];
         q_head = (q_head + 1) % QUEUE;
         q_len--;

@@ -96,6 +96,30 @@ int main(void) {
     CHECK(step_move > step_max * 1.2f, "a phase jump did not show: %.4f against %.4f", step_move, step_max);
     printf("with a phase jump instead: largest step %.4f\n", step_move);
 
+    /* The trim (see remote_rx.c's top): 20 ms packets, six queued all through the window: the oldest go
+     * until about TRIM_TO_MS is left; two queued (40 ms, the network's jitter) stay; in the window, nothing */
+    {
+        pkt_t q = { .decim = 16, .n = 480 };    /* 20 ms at 24 kHz */
+        q_head = 0;
+        q_len = 6;
+        for (int i = 0; i < 6; i++) queue[i] = q;
+        trim_low = UINT32_MAX;
+        trim_from = 1000;
+        CHECK(!trim_queue(1500) && q_len == 6, "trimmed inside the window: %d left", q_len);
+        CHECK(trim_queue(3000) && queued_ms() >= TRIM_TO_MS && queued_ms() <= TRIM_TO_MS + 20,
+              "120 ms queued all through: %u ms left", queued_ms());
+        q_len = 2;
+        trim_queue(3500);
+        CHECK(!trim_queue(5000) && q_len == 2, "40 ms queued was trimmed: %d left", q_len);
+        q_len = 6;
+        trim_queue(5500);
+        q_len = 1;
+        trim_queue(6000);       /* a moment at 20 ms: the window's lowest */
+        q_len = 6;
+        CHECK(!trim_queue(7100) && q_len == 6, "trimmed though the queue was low in the window: %d left", q_len);
+        printf("trim: 120 ms queued through %d ms left %u ms\n", TRIM_WINDOW_MS, (unsigned)TRIM_TO_MS);
+    }
+
     if (fails) return 1;
     puts("remote_rx: all tests passed");
     return 0;

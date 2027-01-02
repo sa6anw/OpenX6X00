@@ -835,6 +835,15 @@ int audio_user_open(audio_user_t u) {
     phones = btaudio_hp_sink(sink, sizeof(sink));
     memset(&attr, 0xff, sizeof(attr));
     attr.tlength = pa_usec_to_bytes(AUDIO_RATE_MS * PA_USEC_PER_MSEC, &spec) * 8;     /* 800 ms, as the speaker's */
+#ifdef HW_REMOTE
+    /* The remote head's receiver: its own jitter buffer is in front (remote_rx.c), 800 ms here was the whole of the
+     * 0.8 s from the antenna to the speaker (measured 2027-01-02). As the TCI's voice (audio_play_lowlat_begin) */
+    if (u == AUDIO_USER_SDR) {
+        attr.tlength = pa_usec_to_bytes(100 * PA_USEC_PER_MSEC, &spec);
+        attr.prebuf  = pa_usec_to_bytes(60 * PA_USEC_PER_MSEC, &spec);
+        attr.minreq  = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
+    }
+#endif
 
     pthread_mutex_lock(&owner_lock);
     pa_threaded_mainloop_lock(mloop);
