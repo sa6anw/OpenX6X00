@@ -1457,6 +1457,28 @@ void radio_poweroff() {
     state = RADIO_POWEROFF;
 }
 
+#ifdef BOARD_X6200
+/* The operating mode: x6100_daemon starts the GUI BOARD_GUI_MODE names, local (this radio's own receiver and
+ * transmitter) or remote (the head of a Hermes-Lite 2 server, src/hw/remote). Written, the settings saved as at a
+ * power off, and this GUI ends: the daemon starts the other at once. Off the air only */
+bool radio_switch_gui(bool remote) {
+    if (state != RADIO_RX) return false;
+    FILE *f = fopen(BOARD_GUI_MODE, "w");
+    if (!f) return false;
+    bool ok = fputs(remote ? "remote\n" : "local\n", f) >= 0;
+    ok = fclose(f) == 0 && ok;
+    if (!ok) return false;
+    screen_rec_shutdown();     /* the log needs no copy: x6100_daemon moves it when the GUI ends */
+    settings_window_poweroff();
+    params_flush();
+    cfg_api_flush_all();
+    database_keep();
+    cfg_db_shutdown();
+    sync();
+    _exit(0);   /* not exit(): the settings are written, no destructor may write them again */
+}
+#endif
+
 void radio_set_charger(bool on) {
     charger_asked = on;
     WITH_RADIO_LOCK(hw_set_i(HW_CHARGER, on));

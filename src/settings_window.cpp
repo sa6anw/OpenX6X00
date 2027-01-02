@@ -4208,6 +4208,31 @@ static void bat_10w_cb(lv_event_t *e) {
     });
 }
 
+#ifdef BOARD_X6200
+/* The operating mode (radio_switch_gui): asked first, then the GUI ends and the other one starts */
+#ifdef HW_REMOTE
+static const bool gui_remote = true;
+#else
+static const bool gui_remote = false;
+#endif
+
+static void gui_mode_cb(lv_event_t *e) {
+    lv_obj_t *sw = lv_event_get_target(e);
+    bool      to = lv_obj_has_state(sw, LV_STATE_CHECKED);
+
+    if (to == gui_remote) return;
+    if (to) lv_obj_clear_state(sw, LV_STATE_CHECKED);   /* as it was, until confirmed */
+    else lv_obj_add_state(sw, LV_STATE_CHECKED);
+    wl_tab = "General";
+    wl_menu_open(to ? "Restart as remote head (HL2)?" : "Restart with this radio's antenna?", {
+        {"Cancel", "", nullptr},
+        {to ? "Remote" : "Local", "", [to] {
+            if (!radio_switch_gui(to)) msg_update_text_fmt("Cannot switch now");
+        }},
+    });
+}
+#endif
+
 static void network_gps_cb(lv_event_t *e) {
     /* Port events carry the switch as user data. The switch itself uses the current port. */
     lv_obj_t *sw   = (lv_obj_t *)lv_event_get_user_data(e);
@@ -4287,6 +4312,18 @@ static void make_general_page() {
     row = card_begin("STATION", col_station);
     row = make_station(row);
     card_end(row);
+
+#ifdef BOARD_X6200
+    /* Local: this radio's receiver and antenna. Remote: the head of a Hermes-Lite 2 server (src/hw/remote). Kept
+     * over a restart (BOARD_GUI_MODE); shown where the remote head's GUI is on the card */
+    if (gui_remote || access(BOARD_REMOTE_GUI, X_OK) == 0) {
+        row = card_begin("OPERATING MODE");
+        wl_row_label(row, "Remote head (HL2)");
+        row_switch(row, 1, 3, SMALL_3, gui_remote, gui_mode_cb, NULL);
+        lv_label_set_text(wl_note(row), gui_remote ? "On: HL2 server" : "Off: this radio");
+        card_end(row + 1);
+    }
+#endif
 
     row = card_begin("DATE / TIME", col_datetime);
     row = make_dt_row(row, "Date", 0);

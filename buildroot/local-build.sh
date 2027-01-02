@@ -116,15 +116,27 @@ sed -i "/_CONF_OPTS += -DHW_BACKEND=/d" $GUI_MK
 # Not synced into the build: the worktrees under .claude (gigabytes) and the PC's own builds. In place of the line
 # the package may have of its own (the X6100's excludes build-host only)
 sed -i "/^${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS/d" $GUI_MK
-sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude /.claude --exclude /build --exclude /build-host --exclude /build-docker\n\n&|" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude /.claude --exclude /build --exclude /build-host --exclude /build-docker --exclude /build-remote\n\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude /.claude" $GUI_MK
-# GUI_BACKEND=remote builds the X6200 as a remote head for a Hermes-Lite 2 server (src/hw/remote)
-HW=${GUI_BACKEND:-$MODEL}
-case $HW in x6100|x6200|remote) ;; *) echo "GUI_BACKEND must be x6100, x6200 or remote, not '$HW'"; exit 1 ;; esac
-[ $HW != remote ] || [ $MODEL = x6200 ] || { echo "GUI_BACKEND=remote needs MODEL=x6200"; exit 1; }
-echo "   HW_BACKEND=$HW"
-sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$HW\n\n&|" $GUI_MK
-grep -q "^${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$HW" $GUI_MK
+# The radio's own GUI. The X6200's card has the remote head's beside it (x6200-gui-remote below, src/hw/remote)
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODEL\n\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODEL" $GUI_MK
+# The remote head's package (x6200-gui-remote, its .mk made below from the GUI's finished one): in the configuration
+# before br_config.sh reads it
+if [ $MODEL = x6200 ]; then
+    RPKG=$EXT/package/x6200-gui-remote
+    mkdir -p $RPKG
+    cat > $RPKG/Config.in <<'RCONF'
+config BR2_PACKAGE_X6200_GUI_REMOTE
+	bool "x6200_gui_remote"
+	depends on BR2_PACKAGE_X6200_GUI
+	help
+	  The X6200 GUI as the remote head of a Hermes-Lite 2 server
+RCONF
+    grep -q "package/x6200-gui-remote/Config.in" $EXT/Config.in ||
+        echo 'source "$BR2_EXTERNAL_X6200_PATH/package/x6200-gui-remote/Config.in"' >> $EXT/Config.in
+    grep -q "^BR2_PACKAGE_X6200_GUI_REMOTE=y" $DEFCONFIG || echo "BR2_PACKAGE_X6200_GUI_REMOTE=y" >> $DEFCONFIG
+fi
 
 echo "== Pat, the Winlink client (tools/pat/build.sh): one static ARMv7 binary for both radios"
 # tools/pat/build.sh applies the full patch series, including prediction power (0018) and slim
@@ -418,6 +430,29 @@ HFCAST_BIN=$(CC=$XARA_CC bash $GUI/tools/hfcast/build.sh)
 sed -i "/_CONF_OPTS += -DHFCAST_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHFCAST_BINARY=$HFCAST_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DHFCAST_BINARY=$HFCAST_BIN" $GUI_MK
+
+# The X6200's second GUI: the remote head for a Hermes-Lite 2 server (src/hw/remote), the same sources built with
+# -DHW_BACKEND=remote. Made from the GUI's package as it stands now, under its own name; it installs its binary only,
+# at /usr/lib/x6100/remote/x6100_gui, and x6100_daemon starts it when /mnt/gui_mode says remote (Settings > General)
+if [ $MODEL = x6200 ]; then
+    echo "== X6200: the remote head's GUI (x6200-gui-remote)"
+    RPKG=$EXT/package/x6200-gui-remote
+    sed -e "s/^${GUI_VAR}_/${GUI_VAR}_REMOTE_/" -e "/^${GUI_VAR}_REMOTE_INSTALL_STAGING/d" \
+        -e "s/^${GUI_VAR}_REMOTE_CONF_OPTS += -DHW_BACKEND=.*/${GUI_VAR}_REMOTE_CONF_OPTS += -DHW_BACKEND=remote/" \
+        -e "s/^${GUI_VAR}_REMOTE_DEPENDENCIES = /${GUI_VAR}_REMOTE_DEPENDENCIES = $GUI_PKG /" \
+        -e "/^\$(eval \$(cmake-package))/d" $GUI_MK > $RPKG/x6200_gui_remote.mk
+    cat >> $RPKG/x6200_gui_remote.mk <<'RMK'
+# The GUI only, none of the image's other parts the GUI's CMake builds and installs
+X6200_GUI_REMOTE_MAKE_OPTS = x6100_gui
+
+define X6200_GUI_REMOTE_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $(@D)/src/x6100_gui $(TARGET_DIR)/usr/lib/x6100/remote/x6100_gui
+endef
+
+$(eval $(cmake-package))
+RMK
+    grep -q "^${GUI_VAR}_REMOTE_CONF_OPTS += -DHW_BACKEND=remote" $RPKG/x6200_gui_remote.mk
+fi
 
 echo "== Build"
 cd $BR/build

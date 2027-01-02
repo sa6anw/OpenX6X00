@@ -204,6 +204,9 @@
 #ifndef BOARD_DATA
 #define BOARD_DATA          "/mnt"
 #endif
+/* The operating mode x6100_daemon starts (radio_switch_gui): "remote" the remote head's GUI, else this radio's */
+#define BOARD_GUI_MODE      BOARD_DATA "/gui_mode"
+#define BOARD_REMOTE_GUI    "/usr/lib/x6100/remote/x6100_gui"
 
 /* The CAT serial port behind the USB bridge, the clock chip */
 #define BOARD_CAT_DEV       "/dev/ttyS2"

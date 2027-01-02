@@ -720,6 +720,38 @@ void freq_strip_log_power(void) {
     vision_fit();
 }
 
+/* The remote head (hw/remote): the strip framed in REMOTE_COLOR and REMOTE on its top edge, over everything (the
+ * top layer), so that the head is never taken for the radio with its own antenna. The local GUI shows neither */
+#ifdef HW_REMOTE
+#define REMOTE_COLOR    0xB060FF
+
+static void remote_mark(void) {
+    static lv_obj_t *tag;
+
+    lv_obj_set_style_border_color(strip, lv_color_hex(REMOTE_COLOR), 0);
+    lv_obj_set_style_border_opa(strip, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(strip, 3, 0);
+    if (!tag) {
+        tag = lv_label_create(lv_layer_top());
+        lv_label_set_text(tag, "REMOTE");
+        lv_obj_set_style_text_font(tag, &sony_16, 0);
+        lv_obj_set_style_text_color(tag, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(tag, lv_color_hex(REMOTE_COLOR), 0);
+        lv_obj_set_style_bg_opa(tag, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(tag, 3, 0);
+        lv_obj_set_style_pad_hor(tag, 6, 0);
+        lv_obj_clear_flag(tag, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_update_layout(strip);
+    lv_obj_update_layout(tag);
+    lv_area_t at;
+    lv_obj_get_coords(strip, &at);      /* on the screen: the top layer's coordinates */
+    lv_obj_set_pos(tag, at.x1 + 14, at.y1 - lv_obj_get_height(tag) / 2);
+}
+#else
+static void remote_mark(void) {}
+#endif
+
 lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     bool again = strip != NULL;   /* a theme change: the timer stays */
 
@@ -916,6 +948,7 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     qth_update_cb(NULL);
     if (log_power(0)) freq_strip_log_power();
     if (!again) lv_timer_create(qth_update_cb, QTH_POLL_MS, NULL);
+    remote_mark();
     return strip;
 }
 

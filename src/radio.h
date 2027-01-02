@@ -181,6 +181,11 @@ void radio_swrscan_power(float w);
 void radio_stop_swrscan();
 
 void radio_poweroff();
+#ifdef BOARD_X6200
+/* The other operating mode, local or remote (BOARD_GUI_MODE): false, and nothing changed, on the air or when the
+ * file cannot be written; else it does not return */
+bool radio_switch_gui(bool remote);
+#endif
 /* PTT from the GUI. False: a key down refused where the radio may not transmit (the screen says why, #121), or while
  * the base sends no data (#152) */
 bool radio_set_ptt(bool tx);
